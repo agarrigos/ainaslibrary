@@ -3162,29 +3162,86 @@ async function runLookup() {
   const req = ++lookupRequest;
   lookupStatus('Buscando…');
   const isbn = q.replace(/[-\s]/g, '');
-  const query = /^(97[89])?\d{9}[\dXx]$/.test(isbn) ? `isbn:${isbn}` : q;
-  const fields = 'key,title,author_name,cover_i,number_of_pages_median,editions,editions.title,editions.cover_i,editions.language,editions.number_of_pages';
-  const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&lang=es&limit=10&fields=${fields}`;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (req !== lookupRequest) return;
-    const seen = new Set();
-    const items = (data.docs || []).map(toCandidate).filter((c) => {
-      const key = `${c.title.toLowerCase()}|${c.author.toLowerCase()}`;
-      if (!c.title || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).slice(0, 8);
-    renderLookupResults(items);
-    lookupStatus(items.length ? '' : 'No se ha encontrado nada. Prueba con otras palabras o rellénalo a mano.');
-  } catch (err) {
-    if (req !== lookupRequest) return;
-    console.error(err);
+  const isIsbn = /^(97[89])?\d{9}[\dXx]$/.test(isbn);
+  const query = isIsbn ? `isbn:${isbn}` : q;
+  // Se pregunta a las dos a la vez: Open Library (buenas portadas) y Google Books
+  // (mucho mejor con libros en español). Si una falla, vale con la otra.
+  const [ol, gb] = await Promise.allSettled([searchOpenLibrary(query), searchGoogleBooks(query)]);
+  if (req !== lookupRequest) return;
+  if (ol.status === 'rejected') console.error(ol.reason);
+  if (gb.status === 'rejected') console.error(gb.reason);
+  if (ol.status === 'rejected' && gb.status === 'rejected') {
     results.innerHTML = '';
     lookupStatus('No se pudo buscar. Revisa la conexión e inténtalo de nuevo.');
+    return;
   }
+  const olItems = ol.status === 'fulfilled' ? ol.value : [];
+  const gbItems = gb.status === 'fulfilled' ? gb.value : [];
+  // Con un ISBN, Google Books suele acertar más; con texto se intercalan las dos
+  const ordered = isIsbn ? [...gbItems, ...olItems] : interleave(olItems, gbItems);
+  const items = mergeCandidates(ordered).slice(0, 8);
+  renderLookupResults(items);
+  lookupStatus(items.length ? '' : 'No se ha encontrado nada. Prueba con otras palabras o rellénalo a mano.');
+}
+
+async function searchOpenLibrary(query) {
+  const fields = 'key,title,author_name,cover_i,number_of_pages_median,editions,editions.title,editions.cover_i,editions.language,editions.number_of_pages';
+  const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&lang=es&limit=10&fields=${fields}`);
+  if (!res.ok) throw new Error(`Open Library HTTP ${res.status}`);
+  const data = await res.json();
+  return (data.docs || []).map(toCandidate);
+}
+
+async function searchGoogleBooks(query) {
+  const key = window.APP_CONFIG?.GOOGLE_BOOKS_KEY;
+  const params = new URLSearchParams({
+    q: query,
+    maxResults: '10',
+    printType: 'books',
+    fields: 'items(volumeInfo(title,subtitle,authors,pageCount,imageLinks))',
+  });
+  if (key) params.set('key', key);
+  const res = await fetch(`https://www.googleapis.com/books/v1/volumes?${params}`);
+  if (!res.ok) throw new Error(`Google Books HTTP ${res.status}`);
+  const data = await res.json();
+  return (data.items || []).map(({ volumeInfo: v = {} }) => {
+    const links = v.imageLinks || {};
+    const img = links.thumbnail || links.smallThumbnail;
+    return {
+      ...splitSeries(v.title || ''),
+      author: (v.authors || [])[0] || '',
+      // Las miniaturas vienen por http y con la esquina «doblada»: se piden por https y sin ella
+      cover_url: img ? img.replace(/^http:/, 'https:').replace(/&edge=curl/, '') : null,
+      total_pages: v.pageCount || null,
+    };
+  });
+}
+
+function interleave(a, b) {
+  const out = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (a[i]) out.push(a[i]);
+    if (b[i]) out.push(b[i]);
+  }
+  return out;
+}
+
+const lookupKey = (c) => `${c.title}|${c.author}`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+// Junta los resultados repetidos: se queda con el primero y le completa lo que
+// le falte con los demás. La portada de Open Library se prefiere por ser más grande.
+function mergeCandidates(list) {
+  const byKey = new Map();
+  list.forEach((c) => {
+    if (!c.title) return;
+    const key = lookupKey(c);
+    const prev = byKey.get(key);
+    if (!prev) { byKey.set(key, { ...c }); return; }
+    if (c.cover_url && (!prev.cover_url || c.cover_url.includes('covers.openlibrary.org'))) prev.cover_url = c.cover_url;
+    if (!prev.total_pages && c.total_pages) prev.total_pages = c.total_pages;
+    if (!prev.series && c.series) { prev.series = c.series; prev.series_number = c.series_number; }
+  });
+  return [...byKey.values()];
 }
 
 function renderLookupResults(items) {

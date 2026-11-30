@@ -53,7 +53,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(appShell(event));
     return;
   }
-  if (url.hostname === 'covers.openlibrary.org' || url.hostname.endsWith('.archive.org')) {
+  if (url.hostname === 'covers.openlibrary.org' || url.hostname.endsWith('.archive.org')
+    || (url.hostname === 'books.google.com' && url.pathname.startsWith('/books/content'))) {
     event.respondWith(cover(req));
     return;
   }
