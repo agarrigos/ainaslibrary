@@ -2692,3 +2692,286 @@ svg.cake { width: min(78vw, 280px); height: auto; stroke: none; stroke-width: 0;
 .cake .plate { stroke: #e7ddd2; stroke-width: 2; }
 .cake .wick { stroke: #4a3b30; stroke-width: 2.4; }
 .cake .smoke path { stroke: rgba(120, 110, 100, 0.55); stroke-width: 3; }
+
+/* =====================================================
+   Pulido visual (2)
+   ===================================================== */
+
+/* Modo oscuro: la pestaña activa de los selectores segmentados se ve "encendida" (más clara que la pista),
+   no hundida (antes usaba el fondo de la app, más oscuro que la pista) */
+:root[data-theme="dark"] .segment.is-active { background: color-mix(in srgb, var(--text) 13%, var(--bg)); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .segment.is-active { background: color-mix(in srgb, var(--text) 13%, var(--bg)); }
+}
+
+/* Interruptores con el color del tema elegido (en Rosa, Lavanda… el verde desentonaba) */
+.switch:checked { background: var(--accent); }
+:root[data-theme="dark"] .switch:checked::after { background: var(--surface); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .switch:checked::after { background: var(--surface); }
+}
+
+/* Ficha del libro: el fondo difuminado se desvanece del todo antes del borde (sin corte recto) */
+.detail-hero-bg {
+  -webkit-mask-image: linear-gradient(to bottom, #000 30%, transparent calc(100% - 48px));
+  mask-image: linear-gradient(to bottom, #000 30%, transparent calc(100% - 48px));
+}
+
+/* Ordenar y filtrar: desplegable con la misma flecha y estilo que el resto de campos */
+.option select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 7px 34px 7px 12px;
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9389' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center / 15px;
+  cursor: pointer;
+}
+.option span { min-width: 0; }
+.option input.switch { width: 50px; height: 30px; }
+
+/* Lectura: cifras centradas como en Perfil y en la ficha del escritor */
+.reading-stats .stat { align-items: center; text-align: center; }
+
+/* Biblioteca en 3 columnas: portadas más grandes y títulos que se leen mejor (Explorar sigue en 4) */
+#book-grid { grid-template-columns: repeat(3, 1fr); gap: 14px; row-gap: 20px; }
+#book-grid .book { padding: 10px 7px 9px; }
+#book-grid .book-title { font-size: 15px; }
+#book-grid .book-author { font-size: 10px; }
+#book-grid .book-art svg { width: 32px; height: 32px; }
+#book-grid .caption-title { font-size: 13px; }
+#book-grid .caption-author { font-size: 11px; }
+
+/* ---------- Lectura: el círculo es el botón de empezar ---------- */
+/* En reposo muestra ▶ «Iniciar lectura»; al tocarlo, eso sube y se desvanece mientras el contador
+   entra desde abajo, y los botones de Pausar / Finalizar aparecen deslizándose. */
+button.timer-center {
+  width: 100%;
+  border-radius: 50%;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease;
+}
+button.timer-center:disabled { cursor: default; }
+.timer.is-idle button.timer-center:active { transform: scale(0.96); }
+button.timer-center:focus-visible { outline-offset: -10px; }
+
+.timer-faces { display: grid; place-items: center; }
+.timer-face {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: opacity 0.4s ease, transform 0.55s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+.timer-face-idle { gap: 10px; }
+.timer-play {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  animation: timer-breathe 2.8s ease-in-out infinite;
+}
+.timer-play svg { width: 30px; height: 30px; margin-left: 4px; fill: currentColor; stroke: currentColor; stroke-width: 1.5; }
+.timer-start-label { font-family: var(--serif); font-size: 21px; font-weight: 500; color: var(--text); }
+@keyframes timer-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 22%, transparent); }
+  50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 0%, transparent); }
+}
+
+/* Reposo: se ve el botón; el contador espera abajo */
+.timer.is-idle .timer-face-live { opacity: 0; transform: translateY(34px); }
+/* En marcha: el botón sale por arriba y el contador sube a su sitio */
+.timer:not(.is-idle) .timer-face-idle { opacity: 0; transform: translateY(-34px) scale(0.85); pointer-events: none; }
+.timer:not(.is-idle) .timer-play { animation: none; }
+
+/* Al empezar se abre el hueco de los botones (lo de abajo baja deslizándose) y Pausar / Finalizar entran desde abajo */
+.timer-actions { max-height: 80px; transition: max-height 0.5s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.timer.is-idle ~ .timer-actions { max-height: 0; overflow: hidden; }
+.timer .timer-status { max-height: 3em; transition: max-height 0.5s cubic-bezier(0.2, 0.85, 0.25, 1), margin 0.5s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.timer .timer-status:empty { max-height: 0; margin-top: 0; }
+.timer.is-idle { margin-bottom: 8px; }
+.timer { transition: margin 0.5s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.timer:not(.is-idle) ~ .timer-actions .btn:not([hidden]) { animation: timer-actions-in 0.5s cubic-bezier(0.2, 0.85, 0.25, 1) both; }
+.timer:not(.is-idle) ~ .timer-actions .btn:not([hidden]) + .btn { animation-delay: 0.06s; }
+@keyframes timer-actions-in { from { opacity: 0; transform: translateY(18px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .timer-face, button.timer-center { transition: opacity 0.2s ease; }
+  .timer, .timer-actions, .timer .timer-status { transition: none; }
+  .timer.is-idle .timer-face-live, .timer:not(.is-idle) .timer-face-idle { transform: none; }
+  .timer-play, .timer:not(.is-idle) ~ .timer-actions .btn { animation: none !important; }
+}
+
+/* ---------- Píldoras con icono: Mi lectura / Mi estantería y Libros / Autores ---------- */
+/* La activa va rellena con el color del tema; el relleno se desliza de una a otra */
+.pill-tabs {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.pill-tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px 9px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-family: var(--sans);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--muted);
+  transition: color 0.25s ease, border-color 0.25s ease, transform 0.12s ease;
+}
+.pill-tab svg { width: 19px; height: 19px; stroke-width: 1.7; }
+.pill-tab::after { display: none; }
+.pill-tab:not(.is-active):hover { color: var(--text); border-color: var(--focus); }
+.pill-tab:active { transform: scale(0.97); }
+.pill-tab.is-active { color: var(--accent-ink); border-color: transparent; }
+
+.pill-tabs-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--pill-w, 0);
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 30%, transparent);
+  transform: translateX(var(--pill-x, 0));
+  pointer-events: none;
+}
+.pill-tabs.is-ready .pill-tabs-fill {
+  transition: transform 0.38s cubic-bezier(0.2, 0.85, 0.25, 1), width 0.38s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill-tabs.is-ready .pill-tabs-fill { transition: none; }
+}
+
+/* Las píldoras ocupan todo el ancho, mitad y mitad, con el contenido centrado */
+.pill-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+.pill-tab { justify-content: center; padding: 10px 8px; }
+
+/* ---------- Explorar: filas de categoría más limpias ---------- */
+/* Nombre con «N libros» debajo; a la derecha solo las portadas (siempre del mismo ancho) y la flecha */
+.catalog-list .category-title { min-height: 64px; padding: 10px 12px 10px 16px; gap: 12px; }
+.catalog-list .category-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.catalog-list .category-name { font-size: 17.5px; line-height: 1.2; text-wrap: balance; }
+.catalog-list .category-meta {
+  font-family: var(--sans);
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.catalog-list .category-peek {
+  flex: none;
+  width: 72px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  justify-content: flex-end;
+}
+.catalog-list .category-peek img {
+  width: 27px;
+  height: 40px;
+  margin-left: -10px;
+  border-radius: 2px 4px 4px 2px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2), 0 0 0 1px color-mix(in srgb, var(--surface) 60%, transparent);
+}
+.catalog-list .category-peek img:first-child { margin-left: 0; }
+.catalog-list .category-chevron,
+.catalog-list .category.is-open .category-chevron { margin-left: 0; }
+.catalog-list .category.is-open .category-meta { color: color-mix(in srgb, var(--accent) 70%, var(--muted)); }
+
+/* ---------- Explorar: estanterías horizontales por categoría ---------- */
+.catalog-shelves { display: flex; flex-direction: column; gap: 26px; }
+.cat-shelf { scroll-margin-top: calc(80px + env(safe-area-inset-top)); }
+.cat-shelf-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.cat-shelf .category-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cat-shelf-name {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.cat-shelf .category-meta {
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cat-shelf-more {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px 2px 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.cat-shelf-more::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 4px;
+  border-right: 1.8px solid currentColor;
+  border-bottom: 1.8px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.25s ease;
+}
+.cat-shelf.is-open .cat-shelf-more::after { transform: translateY(-2px) rotate(-135deg); }
+.cat-shelf.is-open .cat-shelf-name { color: var(--accent); }
+/* La fila se sale hasta el borde de la pantalla al deslizar (y empieza alineada con el texto) */
+.cat-shelf-row { margin: 0 -20px; padding-left: 20px; padding-right: 20px; scroll-padding-left: 20px; }
+/* Desplegada: la cuadrícula de antes, sin la línea de las antiguas filas */
+.cat-shelf-grid { border: 0; animation: view-in 0.28s ease; }
+.cat-shelf-grid .book-grid { padding: 4px 0 0; }
+@media (prefers-reduced-motion: reduce) { .cat-shelf-grid { animation: none; } }
+
+/* Separación entre estanterías: línea fina que se desvanece en los extremos + barrita de color junto al título */
+.catalog-shelves { gap: 0; }
+.cat-shelf { position: relative; padding: 22px 0 18px; }
+.cat-shelf:first-child { padding-top: 6px; }
+.cat-shelf + .cat-shelf::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 16%, transparent) 15%, color-mix(in srgb, var(--text) 16%, transparent) 85%, transparent);
+}
+.cat-shelf .category-info { position: relative; padding-left: 13px; }
+.cat-shelf .category-info::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
+  width: 4px;
+  border-radius: 99px;
+  background: linear-gradient(to bottom, var(--accent), color-mix(in srgb, var(--accent) 45%, transparent));
+}

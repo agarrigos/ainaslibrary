@@ -174,9 +174,16 @@
     <main class="content">
       <section class="view is-active" id="view-library" aria-label="Biblioteca">
         <!-- Dos secciones: cómo va con sus lecturas / qué libros tiene -->
-        <div class="library-sections" role="tablist" aria-label="Sección de la biblioteca">
-          <button role="tab" class="library-section is-active" data-group="reading" aria-selected="true">Mi lectura</button>
-          <button role="tab" class="library-section" data-group="shelf" aria-selected="false">Mi estantería</button>
+        <div class="pill-tabs library-sections" role="tablist" aria-label="Sección de la biblioteca">
+          <span class="pill-tabs-fill" aria-hidden="true"></span>
+          <button role="tab" class="pill-tab library-section is-active" data-group="reading" aria-selected="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5C5.5 5.3 8.5 5.3 12 7v12c-3.5-1.7-6.5-1.7-9-.5z"/><path d="M21 6.5C18.5 5.3 15.5 5.3 12 7v12c3.5-1.7 6.5-1.7 9-.5z"/></svg>
+            Mi lectura
+          </button>
+          <button role="tab" class="pill-tab library-section" data-group="shelf" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v14M9 4v14"/><path d="M13 5l3.5-1 3 14-3.5 1z"/><path d="M3 20.5h18"/></svg>
+            Mi estantería
+          </button>
         </div>
         <div class="segmented" id="status-tabs" data-group="reading" role="tablist" aria-label="Estado de lectura">
           <button role="tab" class="segment is-active" data-group="reading" data-status="reading">Leyendo <span class="count" data-count="reading">0</span></button>
@@ -197,9 +204,16 @@
       </section>
 
       <section class="view" id="view-explore" aria-label="Explorar">
-        <div class="segmented explore-modes" id="explore-modes" role="tablist" aria-label="Qué explorar">
-          <button role="tab" class="segment is-active" data-mode="books" aria-selected="true">Libros</button>
-          <button role="tab" class="segment" data-mode="authors" aria-selected="false">Autores</button>
+        <div class="pill-tabs explore-modes" id="explore-modes" role="tablist" aria-label="Qué explorar">
+          <span class="pill-tabs-fill" aria-hidden="true"></span>
+          <button role="tab" class="pill-tab is-active" data-mode="books" aria-selected="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h10.5a1.5 1.5 0 0 1 1.5 1.5v14H7.5A1.5 1.5 0 0 1 6 18.5z"/><path d="M6 18.5A1.5 1.5 0 0 1 7.5 17H18"/><path d="M9.5 8h5"/></svg>
+            Libros
+          </button>
+          <button role="tab" class="pill-tab" data-mode="authors" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 4.5c-6.5.5-11 5-12 11.5l-.5 3.5 3.5-.5C17 18 19.5 12 19.5 4.5z"/><path d="M4 20l7.5-7.5"/></svg>
+            Autores
+          </button>
         </div>
         <div id="explore-books">
         <div class="toolbar">
@@ -271,23 +285,31 @@
             </div>
           </div>
 
-          <div class="timer" role="timer" aria-live="off">
+          <div class="timer is-idle" role="timer" aria-live="off">
             <div class="timer-ring">
               <svg viewBox="0 0 120 120" class="ring" aria-hidden="true">
                 <circle cx="60" cy="60" r="54" class="ring-track" />
                 <circle cx="60" cy="60" r="54" class="ring-progress" id="ring-progress" />
               </svg>
-              <div class="timer-center">
-                <div class="timer-time" id="timer-time">00:00</div>
-                <div class="timer-goal" id="timer-goal">0 / 20 min hoy</div>
-              </div>
+              <!-- En reposo, el propio círculo es el botón de empezar; al tocarlo se convierte en el contador -->
+              <button type="button" class="timer-center" id="btn-timer-start" aria-label="Iniciar lectura">
+                <span class="timer-faces">
+                  <span class="timer-face timer-face-idle" aria-hidden="true">
+                    <span class="timer-play"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>
+                    <span class="timer-start-label">Iniciar lectura</span>
+                  </span>
+                  <span class="timer-face timer-face-live">
+                    <span class="timer-time" id="timer-time">00:00</span>
+                  </span>
+                </span>
+                <span class="timer-goal" id="timer-goal">0 / 20 min hoy</span>
+              </button>
             </div>
             <div class="timer-status" id="timer-status">Listo para empezar</div>
             <button type="button" class="link-btn timer-page-btn" id="btn-note-page" hidden>📖 Apuntar página</button>
           </div>
 
           <div class="timer-actions">
-            <button type="button" class="btn btn-primary timer-main" id="btn-timer-start">Iniciar lectura</button>
             <button type="button" class="btn btn-secondary" id="btn-timer-pause" hidden>Pausar</button>
             <button type="button" class="btn btn-primary" id="btn-timer-finish" hidden>Finalizar lectura</button>
           </div>

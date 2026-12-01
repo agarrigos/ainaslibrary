@@ -281,7 +281,7 @@ function skeletonCard() {
 function showSkeleton() {
   const grid = $('book-grid');
   grid.innerHTML = '';
-  for (let i = 0; i < 8; i++) grid.appendChild(skeletonCard());
+  for (let i = 0; i < 9; i++) grid.appendChild(skeletonCard());
   $('empty-msg').hidden = true;
 }
 function showCatalogSkeleton() {
@@ -431,6 +431,7 @@ function setLibraryTab(tab) {
     s.classList.toggle('is-active', on);
     s.setAttribute('aria-selected', String(on));
   });
+  placeSectionPill();
   $('status-tabs').dataset.group = group;
   document.querySelectorAll('#status-tabs .segment').forEach((s) => {
     s.hidden = s.dataset.group !== group;
@@ -449,6 +450,19 @@ document.querySelectorAll('#status-tabs .segment').forEach((btn) => {
 document.querySelectorAll('.library-section').forEach((btn) => {
   btn.addEventListener('click', () => setLibraryTab(lastTabOf[btn.dataset.group]));
 });
+
+// Fondo de color que se desliza bajo la píldora activa (Mi lectura / Mi estantería, Libros / Autores)
+function placePillFill(wrap) {
+  const active = wrap.querySelector('.pill-tab.is-active');
+  if (!active || !active.offsetWidth) return; // aún oculta: se colocará al verse (ResizeObserver)
+  wrap.style.setProperty('--pill-x', `${active.offsetLeft}px`);
+  wrap.style.setProperty('--pill-w', `${active.offsetWidth}px`);
+  requestAnimationFrame(() => wrap.classList.add('is-ready')); // sin animación la primera vez
+}
+function placeSectionPill() { placePillFill(document.querySelector('.library-sections')); }
+const pillObserver = new ResizeObserver((entries) => entries.forEach((e) => placePillFill(e.target)));
+document.querySelectorAll('.pill-tabs').forEach((w) => pillObserver.observe(w));
+document.fonts?.ready.then(() => document.querySelectorAll('.pill-tabs').forEach(placePillFill));
 
 function renderBooks(list, { searching = false } = {}) {
   const grid = $('book-grid');
@@ -537,92 +551,88 @@ function renderCatalog() {
   const labelOf = (key) => (bySaga ? sagaName.get(key).name : key);
   const categories = [...groups.keys()].sort((a, b) => collator.compare(labelOf(a), labelOf(b)));
 
-  // Mismo aspecto que los desplegables de Ajustes: filas dentro de una tarjeta redondeada
+  // Estanterías: cada categoría (o saga) con una fila de portadas que se desliza de lado (como «Para ti»).
+  // «Ver todo» la despliega en la cuadrícula completa y «Ver menos» la vuelve a recoger.
+  const SHELF_MAX = 12;
   const catList = document.createElement('div');
-  catList.className = 'settings catalog-list';
+  catList.className = 'catalog-shelves';
   wrap.appendChild(catList);
 
   categories.forEach((category) => {
     const items = groups.get(category);
-    const section = document.createElement('div');
-    section.className = 'setting-group category';
-    // Al buscar se abren todas las categorías con resultados
-    const startOpen = Boolean(q) || openCategories.has(category);
-    section.classList.toggle('is-open', startOpen);
+    const section = document.createElement('section');
+    section.className = 'cat-shelf';
+    const canExpand = items.length > SHELF_MAX;
+    // Al buscar se despliegan todas las categorías con resultados
+    let open = canExpand && (Boolean(q) || openCategories.has(category));
 
-    const h = document.createElement('button');
-    h.type = 'button';
-    h.className = 'setting setting-toggle category-title';
-    h.setAttribute('aria-expanded', String(startOpen));
-    h.addEventListener('click', () => {
-      const open = !section.classList.contains('is-open');
-      if (open) fillGrid();
-      section.classList.toggle('is-open', open);
-      h.setAttribute('aria-expanded', String(open));
-      if (q) return;
-      if (open) openCategories.add(category);
-      else openCategories.delete(category);
-    });
-    const name = document.createElement('span');
-    name.className = 'category-name';
+    // Cabecera: nombre y, debajo, cuántos libros hay (en las sagas, también la autora)
+    const head = document.createElement('div');
+    head.className = 'cat-shelf-head';
+    const info = document.createElement('div');
+    info.className = 'category-info';
+    const name = document.createElement('h3');
+    name.className = 'cat-shelf-name';
+    const meta = document.createElement('span');
+    meta.className = 'category-meta';
+    const nBooks = `${items.length} ${items.length === 1 ? 'libro' : 'libros'}`;
     if (bySaga) {
       const { name: saga, author } = sagaName.get(category);
-      name.classList.add('saga-name');
       name.textContent = saga;
-      if (author) {
-        const sub = document.createElement('span');
-        sub.className = 'saga-author';
-        sub.textContent = author;
-        name.appendChild(sub);
-      }
+      meta.textContent = author ? `${author} · ${nBooks}` : nBooks;
     } else {
       name.textContent = category;
+      meta.textContent = nBooks;
     }
-    const count = document.createElement('span');
-    count.className = 'category-count';
-    count.textContent = items.length;
-    if (bySaga) count.title = `${items.length} libros de la saga`;
-    const chevron = document.createElement('span');
-    chevron.className = 'category-chevron';
-    chevron.innerHTML = '<svg viewBox="0 0 24 24" class="setting-chevron"><path d="M6 9l6 6 6-6"/></svg>';
-    // Portadas en abanico (se ven con la categoría cerrada)
-    const peek = document.createElement('span');
-    peek.className = 'category-peek';
-    peek.setAttribute('aria-hidden', 'true');
-    items.filter((it) => it.cover_url).slice(0, 3).forEach((it) => {
-      const img = document.createElement('img');
-      img.src = coverSize(it.cover_url, 'S');
-      img.alt = '';
-      img.loading = 'lazy';
-      img.decoding = 'async';
-      // Nunca el icono de imagen rota: si no carga, se quita
-      img.addEventListener('error', () => img.remove(), { once: true });
-      peek.appendChild(img);
+    info.append(name, meta);
+    head.appendChild(info);
+
+    const body = document.createElement('div');
+    const card = (item) => createBookCard(item, () => openCatalogDialog(item), {
+      badge: isInLibrary(item),
+      volume: bySaga ? item.series_number : null,
     });
-    h.append(name, count, peek, chevron);
 
-    // Las portadas de cada categoría solo se crean al abrirla por primera vez
-    const grid = document.createElement('div');
-    grid.className = 'book-grid';
-    const fillGrid = () => {
-      if (grid.childElementCount) return;
-      items.forEach((item) => {
-        grid.appendChild(createBookCard(item, () => openCatalogDialog(item), {
-          badge: isInLibrary(item),
-          volume: bySaga ? item.series_number : null,
-        }));
-      });
+    let more = null;
+    const paint = () => {
+      body.innerHTML = '';
+      if (open) {
+        // Desplegada: la misma cuadrícula de 4 columnas de siempre
+        body.className = 'category cat-shelf-grid';
+        const grid = document.createElement('div');
+        grid.className = 'book-grid';
+        items.forEach((it) => grid.appendChild(card(it)));
+        body.appendChild(grid);
+      } else {
+        body.className = 'shelf cat-shelf-row';
+        items.slice(0, SHELF_MAX).forEach((it) => body.appendChild(card(it)));
+      }
+      section.classList.toggle('is-open', open);
+      if (more) {
+        more.textContent = open ? 'Ver menos' : 'Ver todo';
+        more.setAttribute('aria-expanded', String(open));
+      }
     };
-    if (startOpen) fillGrid();
 
-    const panel = document.createElement('div');
-    panel.className = 'setting-panel';
-    const inner = document.createElement('div');
-    inner.className = 'setting-panel-inner';
-    inner.appendChild(grid);
-    panel.appendChild(inner);
+    if (canExpand) {
+      more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'cat-shelf-more';
+      more.addEventListener('click', () => {
+        open = !open;
+        paint();
+        if (!q) {
+          if (open) openCategories.add(category);
+          else openCategories.delete(category);
+        }
+        // Al recoger una categoría larga, se vuelve a su título si quedó por encima de la pantalla
+        if (!open && section.getBoundingClientRect().top < 0) section.scrollIntoView({ block: 'start' });
+      });
+      head.appendChild(more);
+    }
 
-    section.append(h, panel);
+    paint();
+    section.append(head, body);
     catList.appendChild(section);
   });
 }
@@ -1855,6 +1865,7 @@ function renderSortDialog() {
 
     const notes = document.createElement('input');
     notes.type = 'checkbox';
+    notes.className = 'switch';
     notes.checked = p.withNotes;
     notes.addEventListener('change', () => { p.withNotes = notes.checked; onPrefsChange(); });
     filterWrap.appendChild(optionRow('Solo libros con notas', notes));
@@ -1872,6 +1883,7 @@ function renderSortDialog() {
 
     const hide = document.createElement('input');
     hide.type = 'checkbox';
+    hide.className = 'switch';
     hide.checked = p.hideOwned;
     hide.addEventListener('change', () => { p.hideOwned = hide.checked; onPrefsChange(); });
     filterWrap.appendChild(optionRow('Ocultar los que ya están en mi biblioteca', hide));
@@ -2004,11 +2016,14 @@ function renderTimer() {
   const box = document.querySelector('.timer');
   box.classList.toggle('is-running', status === 'running');
   box.classList.toggle('is-paused', status === 'paused');
+  box.classList.toggle('is-idle', status === 'idle');
   $('timer-status').textContent =
     status === 'running' ? (timer.bookTitle ? `Leyendo «${timer.bookTitle}»` : 'Leyendo…')
       : status === 'paused' ? 'En pausa'
-        : 'Listo para empezar';
-  $('btn-timer-start').hidden = status !== 'idle';
+        : '';
+  // El círculo solo funciona como botón en reposo; con la lectura en marcha es el contador
+  $('btn-timer-start').disabled = status !== 'idle';
+  $('btn-timer-start').setAttribute('aria-label', status === 'idle' ? 'Iniciar lectura' : 'Tiempo de lectura');
   $('btn-timer-pause').hidden = status === 'idle';
   $('btn-timer-pause').textContent = status === 'paused' ? 'Reanudar' : 'Pausar';
   $('btn-timer-finish').hidden = status === 'idle';
@@ -4156,16 +4171,17 @@ document.querySelectorAll('#author-sort .segment').forEach((seg) => {
 
 // Libros / Autores en Explorar
 function setExploreMode(mode) {
-  document.querySelectorAll('#explore-modes .segment').forEach((s) => {
+  document.querySelectorAll('#explore-modes .pill-tab').forEach((s) => {
     const on = s.dataset.mode === mode;
     s.classList.toggle('is-active', on);
     s.setAttribute('aria-selected', String(on));
   });
+  placePillFill($('explore-modes'));
   $('explore-books').hidden = mode !== 'books';
   $('explore-authors').hidden = mode !== 'authors';
   renderAuthorsView();
 }
-document.querySelectorAll('#explore-modes .segment').forEach((s) => s.addEventListener('click', () => setExploreMode(s.dataset.mode)));
+document.querySelectorAll('#explore-modes .pill-tab').forEach((s) => s.addEventListener('click', () => setExploreMode(s.dataset.mode)));
 
 // Buscar escritores: los que ya conoces (biblioteca y Explorar) y, además, en Open Library
 let authorSearchTimer = null;
