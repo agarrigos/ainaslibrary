@@ -58,6 +58,7 @@ $('login-form').addEventListener('submit', async (e) => {
   errorEl.hidden = true;
   btn.disabled = true;
 
+  loginSubmitted = true; // la sesión que llegue ahora es un inicio de sesión de verdad (no reabrir la app)
   const { error } = await db.auth.signInWithPassword({
     email: toLoginEmail(form.username.value),
     password: form.password.value,
@@ -65,6 +66,7 @@ $('login-form').addEventListener('submit', async (e) => {
 
   btn.disabled = false;
   if (error) {
+    loginSubmitted = false;
     errorEl.textContent = 'Usuario o contraseña incorrectos.';
     errorEl.hidden = false;
   } else {
@@ -75,6 +77,9 @@ $('login-form').addEventListener('submit', async (e) => {
 $('btn-logout').addEventListener('click', () => db.auth.signOut());
 
 let currentUserId = null;
+// Se pone a true al pulsar «Entrar». No se usa el evento 'SIGNED_IN' para esto porque Supabase
+// también lo lanza al recuperar la sesión guardada cada vez que se abre la app.
+let loginSubmitted = false;
 db.auth.onAuthStateChange((event, session) => {
   if (!isConfigured) return;
   const userId = session?.user?.id ?? null;
@@ -99,8 +104,12 @@ db.auth.onAuthStateChange((event, session) => {
   maybeShowBirthday(session.user);
   if (userId !== currentUserId) {
     currentUserId = userId;
-    // Recién iniciada la sesión (no al reabrir la app con la sesión ya guardada)
-    petIntroPending = event === 'SIGNED_IN';
+    // Ya, antes de pintar nada: Explorar se pinta al instante desde lo guardado en el móvil y en ese
+    // momento se decide si sale la guía, que necesita saber si ya se vio (tour_done)
+    currentUser = session.user;
+    // Recién iniciada la sesión con el formulario (no al reabrir la app con la sesión ya guardada)
+    petIntroPending = loginSubmitted;
+    loginSubmitted = false;
     // Fuera del callback para no bloquear el cliente de Supabase
     dataReady = { books: false, sessions: false, quotes: false };
     setTimeout(() => {
