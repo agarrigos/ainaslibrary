@@ -1631,6 +1631,7 @@ $('btn-detail-read').addEventListener('click', () => {
   if (!timer) {
     readingBookTouched = true;
     $('reading-book').value = book.id;
+    refreshSettingGroup('reading-book');
   }
 });
 
@@ -2992,6 +2993,208 @@ function swatchFor(opt) {
   return s;
 }
 
+// ---------- Selector de libro de Lectura ----------
+// Como los demás desplegables, el <select id="reading-book"> sigue mandando (valor, «change»,
+// bloqueo con la lectura en marcha); esto solo es cómo se ve: portada, autor y por dónde va, y un
+// buscador. Con muchos libros, los pendientes y leídos se recortan hasta buscar o pulsar «Ver todos».
+const PICKER_PREVIEW = 6;
+const FREE_READING_SVG = '<svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M10 3h4M12 3v3"/></svg>';
+const foldText = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function bookProgressText(b) {
+  if (!b) return '';
+  if (b.status === 'read') return 'Leído';
+  if (b.current_page != null && b.total_pages) {
+    const pct = Math.min(100, Math.round((b.current_page / b.total_pages) * 100));
+    return `Pág. ${b.current_page} de ${b.total_pages} · ${pct} %`;
+  }
+  if (b.total_pages) return `${b.total_pages} págs.`;
+  return '';
+}
+function bookProgressPct(b) {
+  if (!b || b.status !== 'reading' || b.current_page == null || !b.total_pages) return null;
+  return Math.min(100, Math.round((b.current_page / b.total_pages) * 100));
+}
+
+function pickerCover(b, className) {
+  const c = document.createElement('span');
+  c.className = className;
+  c.setAttribute('aria-hidden', 'true');
+  if (b?.cover_url) c.style.backgroundImage = coverCss(b.cover_url, 'M');
+  else if (b) {
+    const color = b.cover_color || COVER_COLORS[0];
+    c.style.background = color;
+    c.style.color = inkFor(color);
+    c.textContent = (b.title || '?').trim().charAt(0).toUpperCase();
+  } else c.innerHTML = FREE_READING_SVG;
+  return c;
+}
+
+function buildBookPicker(group) {
+  const select = document.getElementById(group.dataset.for);
+  const labelText = group.querySelector('.setting-label').textContent;
+
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'setting setting-toggle book-pick-toggle';
+  toggle.setAttribute('aria-expanded', 'false');
+
+  const panel = document.createElement('div');
+  panel.className = 'setting-panel';
+  const inner = document.createElement('div');
+  inner.className = 'setting-panel-inner';
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.className = 'book-pick-search';
+  search.placeholder = 'Buscar por título o autor';
+  search.setAttribute('aria-label', 'Buscar libro');
+  search.autocomplete = 'off';
+  const list = document.createElement('div');
+  list.className = 'book-pick-list';
+  list.setAttribute('role', 'radiogroup');
+  list.setAttribute('aria-label', labelText);
+  inner.append(search, list);
+  panel.appendChild(inner);
+
+  const expanded = new Set(); // grupos en los que se ha pulsado «Ver todos»
+
+  function bookFor(opt) { return opt.value ? books.find((b) => b.id === opt.value) : null; }
+
+  function renderToggle() {
+    const opt = select.options[select.selectedIndex];
+    const b = opt ? bookFor(opt) : null;
+    toggle.innerHTML = '';
+    toggle.setAttribute('aria-label', `${labelText}: ${opt ? opt.textContent : ''}`);
+    const info = document.createElement('span');
+    info.className = 'book-pick-info';
+    const title = document.createElement('span');
+    title.className = 'book-pick-title';
+    title.textContent = b ? b.title : (opt?.value ? opt.textContent : 'Sin libro concreto');
+    const meta = document.createElement('span');
+    meta.className = 'book-pick-meta';
+    meta.textContent = b
+      ? [b.author, bookProgressText(b)].filter(Boolean).join(' · ')
+      : (opt?.value ? '' : 'Lectura libre: el tiempo cuenta igual');
+    info.append(title, meta);
+    const pct = bookProgressPct(b);
+    if (pct != null) {
+      const bar = document.createElement('span');
+      bar.className = 'book-pick-bar';
+      bar.style.setProperty('--pct', `${pct}%`);
+      info.appendChild(bar);
+    }
+    toggle.append(pickerCover(b, 'book-pick-cover'), info);
+    toggle.insertAdjacentHTML('beforeend', CHEVRON_SVG);
+    toggle.disabled = select.disabled;
+    group.classList.toggle('is-disabled', select.disabled);
+  }
+
+  function makeRow(opt) {
+    const b = bookFor(opt);
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'setting-option book-pick-option';
+    row.setAttribute('role', 'radio');
+    row.setAttribute('aria-checked', String(opt.value === select.value));
+    const info = document.createElement('span');
+    info.className = 'book-pick-info';
+    const title = document.createElement('span');
+    title.className = 'book-pick-title';
+    title.textContent = b ? b.title : opt.textContent;
+    info.appendChild(title);
+    const metaText = b ? [b.author, b.status === 'reading' ? bookProgressText(b) : ''].filter(Boolean).join(' · ')
+      : (opt.value ? '' : 'Lectura libre');
+    if (metaText) {
+      const meta = document.createElement('span');
+      meta.className = 'book-pick-meta';
+      meta.textContent = metaText;
+      info.appendChild(meta);
+    }
+    row.append(pickerCover(b, 'book-pick-cover is-small'), info);
+    row.insertAdjacentHTML('beforeend', CHECK_SVG);
+    row.addEventListener('click', () => {
+      if (select.value !== opt.value) {
+        select.value = opt.value;
+        select.dispatchEvent(new Event('change'));
+      }
+      setOpen(false);
+    });
+    return row;
+  }
+
+  function renderList() {
+    list.innerHTML = '';
+    const q = foldText(search.value.trim());
+    const matches = (opt) => {
+      if (!q) return true;
+      const b = bookFor(opt);
+      return foldText(b ? `${b.title} ${b.author || ''}` : opt.textContent).includes(q);
+    };
+    let shown = 0;
+    [...select.children].forEach((child) => {
+      if (child.tagName !== 'OPTGROUP') {
+        // «Sin libro concreto» (y un libro ya borrado de una lectura en marcha): solo sin buscar
+        if (!q) { list.appendChild(makeRow(child)); shown++; }
+        return;
+      }
+      const opts = [...child.children].filter(matches);
+      if (!opts.length) return;
+      const head = document.createElement('div');
+      head.className = 'setting-option-group';
+      head.textContent = `${child.label} (${opts.length})`;
+      list.appendChild(head);
+      // Los que está leyendo, siempre todos; el resto, unos pocos hasta buscar o pedir más
+      const limit = q || child.label === 'Leyendo' || expanded.has(child.label) ? Infinity : PICKER_PREVIEW;
+      // El elegido se ve aunque quede fuera de los primeros
+      const visible = opts.slice(0, limit);
+      const sel = opts.find((o) => o.value === select.value);
+      if (sel && !visible.includes(sel)) visible.push(sel);
+      visible.forEach((o) => list.appendChild(makeRow(o)));
+      shown += visible.length;
+      if (opts.length > visible.length) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'book-pick-more';
+        more.textContent = `Ver todos (${opts.length})`;
+        more.addEventListener('click', () => { expanded.add(child.label); renderList(); });
+        list.appendChild(more);
+      }
+    });
+    if (!shown) {
+      const empty = document.createElement('p');
+      empty.className = 'book-pick-empty';
+      empty.textContent = 'Ningún libro coincide.';
+      list.appendChild(empty);
+    }
+  }
+
+  function setOpen(open) {
+    if (open) {
+      closeSettingGroups(group);
+      search.value = '';
+      expanded.clear();
+      renderList();
+      // El buscador solo hace falta con bastantes libros
+      search.hidden = select.options.length <= 8;
+    }
+    group.classList.toggle('is-open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+    // Las portadas de la lista solo se piden al abrirla; al cerrar se vacía cuando acaba la animación
+    if (!open) setTimeout(() => { if (!group.classList.contains('is-open')) list.innerHTML = ''; }, 350);
+  }
+
+  toggle.addEventListener('click', () => setOpen(!group.classList.contains('is-open')));
+  search.addEventListener('input', renderList);
+  select.addEventListener('change', renderToggle);
+  group.append(toggle, panel);
+  group._refresh = () => {
+    renderToggle();
+    if (select.disabled) setOpen(false);
+    else if (group.classList.contains('is-open')) renderList();
+  };
+  group._refresh();
+}
+
 function buildSettingGroup(group) {
   const select = document.getElementById(group.dataset.for);
   const labelText = group.querySelector('.setting-label').textContent;
@@ -3084,7 +3287,7 @@ function buildSettingGroup(group) {
   group._refresh = () => { rebuild(); sync(); };
   group._refresh();
 }
-document.querySelectorAll('.setting-group[data-for]').forEach(buildSettingGroup);
+document.querySelectorAll('.setting-group[data-for]').forEach((g) => (g.classList.contains('is-book-picker') ? buildBookPicker(g) : buildSettingGroup(g)));
 // Al salir de Perfil se cierran los desplegables
 document.querySelectorAll('[data-goto]').forEach((btn) => {
   btn.addEventListener('click', () => closeSettingGroups(null));

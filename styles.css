@@ -1361,6 +1361,71 @@ body.pet-reading:not(.pet-hidden) .content {
 .setting-group.is-disabled .setting-toggle { cursor: default; }
 .setting-group.is-disabled .setting-chevron { opacity: 0.35; }
 
+/* Selector de libro con portada, autor y progreso */
+.book-pick-toggle { gap: 14px; padding: 12px 16px; min-height: 76px; }
+.book-pick-cover {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 60px;
+  border-radius: 2px 5px 5px 2px;
+  background: color-mix(in srgb, var(--text) 7%, var(--surface)) center / cover no-repeat;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  color: var(--muted);
+  font-family: var(--serif);
+  font-size: 18px;
+}
+.book-pick-cover.is-small { width: 30px; height: 44px; font-size: 14px; }
+.setting-option .book-pick-cover svg, .book-pick-cover svg { visibility: visible; color: var(--muted); }
+.book-pick-cover svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.book-pick-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.book-pick-title, .book-pick-meta { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book-pick-toggle .book-pick-title { font-family: var(--serif); font-size: 17px; font-weight: 500; }
+.setting-group.is-open .book-pick-toggle .book-pick-title { color: var(--accent); }
+.book-pick-meta { font-size: 13px; color: var(--muted); font-weight: 400; }
+.book-pick-bar {
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: linear-gradient(var(--accent), var(--accent)) 0 0 / var(--pct, 0%) 100% no-repeat, var(--line);
+}
+.book-pick-option { gap: 12px; padding: 8px 16px; justify-content: flex-start; }
+.book-pick-option svg:last-child { flex: none; margin-left: auto; }
+.book-pick-option .book-pick-title { font-size: 15px; }
+.book-pick-option[aria-checked="true"] { background: var(--accent-soft); }
+.book-pick-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: block;
+  width: calc(100% - 24px);
+  margin: 10px 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+}
+.book-pick-search:focus { border-color: var(--focus); }
+.book-pick-search[hidden] { display: none; }
+.book-pick-more {
+  display: block;
+  width: 100%;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 70%, var(--surface));
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+}
+.book-pick-empty { margin: 0; padding: 14px 16px; color: var(--muted); font-size: 14px; text-align: center; }
+.reading-picker .book-pick-list .setting-option { opacity: 1; transform: none; }
+
 /* ---------- Tipografía: Fraunces (serif suave y cálida) ---------- */
 html { font-variation-settings: "SOFT" 100; }
 .brand { font-size: 25px; font-weight: 500; letter-spacing: -0.01em; }
