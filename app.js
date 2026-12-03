@@ -93,6 +93,7 @@ db.auth.onAuthStateChange((event, session) => {
     renderSessions();
     petGreeted = false;
     birthdayShown = false; // al volver a entrar, se vuelve a felicitar
+    coversWarmed = false; // otra cuenta: otra biblioteca que precargar
     currentUser = null;
     setAvatar(null);
     avatarStatus('');
@@ -151,6 +152,20 @@ async function loadBooks() {
   books = data;
   dataReady.books = true;
   refresh();
+  warmLibraryCovers();
+}
+
+// Las portadas de su biblioteca se descargan en segundo plano (si no están ya en el móvil), para que
+// Biblioteca, la ficha y las sesiones salgan al instante. Se espera un poco para no competir con las
+// portadas que se están viendo ahora mismo.
+let coversWarmed = false;
+function warmLibraryCovers() {
+  if (coversWarmed || !navigator.serviceWorker?.controller) return;
+  coversWarmed = true;
+  const urls = books.filter((b) => b.cover_url).map((b) => coverSrc(b.cover_url, 'M'));
+  if (!urls.length) return;
+  const send = () => navigator.serviceWorker.controller?.postMessage({ type: 'warm-covers', urls });
+  setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(send, { timeout: 5000 }) : send()), 3000);
 }
 
 // ¿Se ha ejecutado supabase/mejoras.sql? Si no, la app sigue funcionando sin las columnas nuevas.
@@ -320,6 +335,21 @@ function inkFor(hex) {
 // Portadas de Open Library: -S (pequeña), -M (mediana), -L (grande)
 const coverSize = (url, size) => (url && url.includes('covers.openlibrary.org') ? url.replace(/-[SML]\.jpg$/, `-${size}.jpg`) : url);
 
+// Las portadas de Open Library tardan mucho (cada una pasa por archive.org y a veces son varios
+// segundos). Se piden a través de wsrv.nl, un CDN de imágenes que las guarda ya descargadas y las
+// entrega en WebP: cuando ya las tiene, llegan en décimas de segundo. Si wsrv.nl no consigue la
+// imagen, redirige a la original (default=). Devuelve una URL ya codificada: no pasarla por encodeURI.
+const COVER_PROXY = 'https://wsrv.nl/';
+const COVER_WIDTH = { M: 400, L: 800 };
+function coverSrc(url, size = 'M') {
+  const src = coverSize(url, size);
+  if (!src || !/^https?:\/\//i.test(src)) return src || '';
+  const original = encodeURIComponent(src);
+  return `${COVER_PROXY}?url=${original}&w=${COVER_WIDTH[size] || 400}&we&output=webp&q=80&default=${original}`;
+}
+// Para background-image (las comillas ya van codificadas en la URL)
+const coverCss = (url, size = 'M') => `url("${coverSrc(url, size)}")`;
+
 function createBookCard(book, onClick, { badge = false, badgeTitle = 'En tu biblioteca', volume = null } = {}) {
   // Tarjeta: portada arriba + título y autor debajo
   const el = document.createElement('button');
@@ -334,13 +364,18 @@ function createBookCard(book, onClick, { badge = false, badgeTitle = 'En tu bibl
     // y en tamaño mediano, que para la cuadrícula sobra (pesa ~2,5 veces menos que la grande)
     const img = document.createElement('img');
     img.className = 'book-img';
-    img.src = coverSize(book.cover_url, 'M');
+    img.src = coverSrc(book.cover_url, 'M');
     img.alt = '';
     img.loading = 'lazy';
     img.decoding = 'async';
     img.addEventListener('load', () => cover.classList.add('is-loaded'), { once: true });
-    // Si no carga, queda la portada de color (nunca el icono de imagen rota)
-    img.addEventListener('error', () => img.remove(), { once: true });
+    // Si el CDN falla se prueba la original; si tampoco carga, queda la portada de color
+    // (nunca el icono de imagen rota)
+    const original = coverSize(book.cover_url, 'M');
+    img.addEventListener('error', () => {
+      if (img.src !== original && img.src.startsWith(COVER_PROXY)) img.src = original;
+      else img.remove();
+    });
     cover.appendChild(img);
   } else {
     const color = book.cover_color || COVER_COLORS[0];
@@ -706,7 +741,7 @@ function openCatalogDialog(item) {
   catalogItem = item;
   $('catalog-error').hidden = true;
   $('catalog-dialog-category').textContent = item.category;
-  $('catalog-dialog-cover').src = item.cover_url || '';
+  $('catalog-dialog-cover').src = coverSrc(item.cover_url, 'L');
   $('catalog-dialog-cover').hidden = !item.cover_url;
   $('catalog-dialog-title').textContent = item.title;
   $('catalog-dialog-author').textContent = item.author;
@@ -1013,7 +1048,7 @@ function renderNewPick() {
 function pickNewBook(c) {
   newPick = c;
   const cover = $('new-pick-cover');
-  cover.style.backgroundImage = c.cover_url ? `url("${c.cover_url.replace('-L.jpg', '-M.jpg')}")` : '';
+  cover.style.backgroundImage = c.cover_url ? coverCss(c.cover_url, 'M') : '';
   $('new-pick-title').textContent = c.title;
   $('new-pick-meta').textContent = [
     c.author,
@@ -1301,13 +1336,13 @@ function renderDetail() {
   cover.textContent = '';
   if (b.cover_url) {
     // Primero la mediana (que normalmente ya está guardada de la cuadrícula) y, en cuanto llega, la grande
-    const quick = coverSize(b.cover_url, 'M');
-    const big = coverSize(b.cover_url, 'L');
-    cover.style.setProperty('--cover', `url("${encodeURI(quick)}")`);
+    const quick = coverSrc(b.cover_url, 'M');
+    const big = coverSrc(b.cover_url, 'L');
+    cover.style.setProperty('--cover', `url("${quick}")`);
     cover.style.removeProperty('--ink');
     if (big !== quick) {
       const pre = new Image();
-      pre.onload = () => { if (detailBook?.id === b.id) cover.style.setProperty('--cover', `url("${encodeURI(big)}")`); };
+      pre.onload = () => { if (detailBook?.id === b.id) cover.style.setProperty('--cover', `url("${big}")`); };
       pre.src = big;
     }
   } else {
@@ -1323,7 +1358,7 @@ function renderDetail() {
   // Fondo: la propia portada difuminada (o su color)
   const bg = $('detail-hero-bg');
   bg.style.background = b.cover_url
-    ? `center / cover no-repeat url("${encodeURI(coverSize(b.cover_url, 'M'))}")`
+    ? `center / cover no-repeat ${coverCss(b.cover_url, 'M')}`
     : (b.cover_color || COVER_COLORS[0]);
 
   // Etiquetas: categoría, saga y páginas
@@ -1434,7 +1469,7 @@ function renderDetailSeries() {
     item.setAttribute('aria-label', `${x.series_number != null ? `Tomo ${x.series_number}: ` : ''}${x.title}${x.status === 'read' ? ', leído' : ''}`);
     const cover = document.createElement('span');
     cover.className = 'series-cover';
-    if (x.cover_url) cover.style.backgroundImage = `url("${encodeURI(x.cover_url.replace('-L.jpg', '-M.jpg'))}")`;
+    if (x.cover_url) cover.style.backgroundImage = coverCss(x.cover_url, 'M');
     else cover.style.background = x.cover_color || COVER_COLORS[0];
     const num = document.createElement('span');
     num.className = 'series-num';
@@ -2378,7 +2413,7 @@ function renderSessions() {
     thumb.className = 'session-cover';
     thumb.setAttribute('aria-hidden', 'true');
     const b = s.book_id && books.find((x) => x.id === s.book_id);
-    if (b?.cover_url) thumb.style.backgroundImage = `url("${encodeURI(coverSize(b.cover_url, 'M'))}")`;
+    if (b?.cover_url) thumb.style.backgroundImage = coverCss(b.cover_url, 'M');
     else if (b) thumb.style.background = b.cover_color || COVER_COLORS[0];
     else thumb.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M10 3h4M12 3v3"/></svg>';
     li.append(thumb, info, dur);
@@ -3277,7 +3312,7 @@ function renderLookupResults(items) {
     b.className = 'lookup-item';
     const img = document.createElement('span');
     img.className = 'lookup-cover';
-    if (c.cover_url) img.style.backgroundImage = `url("${c.cover_url.replace('-L.jpg', '-M.jpg')}")`;
+    if (c.cover_url) img.style.backgroundImage = coverCss(c.cover_url, 'M');
     const info = document.createElement('span');
     info.className = 'lookup-info';
     const t = document.createElement('span');
@@ -4389,6 +4424,9 @@ if (!isConfigured) {
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker:', err));
+    // Pide al navegador que no borre lo guardado (portadas, app) cuando ande corto de espacio.
+    // En la app instalada suele concederlo sin preguntar.
+    navigator.storage?.persist?.().catch(() => {});
   });
   // Hay una versión nueva ya descargada: se ofrece recargar
   navigator.serviceWorker.addEventListener('message', (e) => {
