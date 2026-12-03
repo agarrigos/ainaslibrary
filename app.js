@@ -684,43 +684,54 @@ function renderCatalog() {
 const catalogDialog = $('catalog-dialog');
 let catalogItem = null;
 
+const STATUS_NAME = { reading: 'Leyendo', read: 'Leído', pending: 'Pendiente de leer', wishlist: 'Deseado', shelf: 'En tu estantería' };
+const CATALOG_BUTTONS = ['btn-add-to-shelf', 'btn-add-to-pending', 'btn-add-to-wishlist'];
+
+// Botones de la ficha de Explorar. La estantería (lo tiene) y la lectura (pendiente, leyendo, leído)
+// son cosas distintas: cada botón sale mientras el libro no esté ya en ese sitio.
+//   · «Añadir a mi estantería»  -> si aún no lo tiene
+//   · «Añadir a pendientes»     -> si no está ya en Mi lectura (pendiente, leyendo o leído)
+//   · «Deseados»                -> solo si no está en la biblioteca
 function updateAddButton() {
-  const btn = $('btn-add-to-library');
-  const wish = $('btn-add-to-wishlist');
   const owned = books.find((b) => sameBook(b, catalogItem));
-  if (owned?.status === 'wishlist') {
-    // Está en deseados: si ya lo tiene, pasa a Pendientes
-    btn.textContent = 'Ya lo tengo: pasar a Pendientes';
-    btn.disabled = false;
-    wish.textContent = '♥ Está en tus deseados';
-    wish.disabled = true;
-  } else {
-    btn.textContent = owned ? '✓ Ya está en tu biblioteca' : 'Ya lo tengo · Añadir a Pendientes';
-    btn.disabled = Boolean(owned);
-    wish.textContent = '♡ Lo quiero · Añadir a deseados';
-    wish.disabled = Boolean(owned);
+  const inReading = owned && ['pending', 'reading', 'read'].includes(owned.status);
+  $('btn-add-to-shelf').hidden = Boolean(owned) && isOwned(owned);
+  $('btn-add-to-shelf').textContent = owned?.status === 'wishlist' ? '📚 Ya lo tengo · Añadir a mi estantería' : '📚 Añadir a mi estantería';
+  $('btn-add-to-pending').hidden = Boolean(inReading);
+  $('btn-add-to-wishlist').hidden = Boolean(owned);
+  const info = $('catalog-in-library');
+  info.hidden = !owned;
+  if (owned) {
+    const parts = [owned.status === 'shelf' ? '' : STATUS_NAME[owned.status], owned.status !== 'wishlist' && isOwned(owned) ? 'En tu estantería' : '']
+      .filter(Boolean);
+    info.textContent = owned.status === 'wishlist' ? '♥ Está en tus deseados' : `✓ ${parts.join(' · ')}`;
   }
-  wish.hidden = Boolean(owned) && owned.status !== 'wishlist';
+  CATALOG_BUTTONS.forEach((id) => { $(id).disabled = false; });
 }
 
-async function addCatalogItem(status) {
+// where: 'shelf' (lo tiene), 'pending' (quiere leerlo) o 'wishlist' (lo quiere tener)
+async function addCatalogItem(where) {
   if (!catalogItem) return;
   const owned = books.find((b) => sameBook(b, catalogItem));
   $('catalog-error').hidden = true;
-  $('btn-add-to-library').disabled = true;
-  $('btn-add-to-wishlist').disabled = true;
+  CATALOG_BUTTONS.forEach((id) => { $(id).disabled = true; });
   try {
     if (owned) {
-      if (owned.status !== 'wishlist') return;
-      await updateBook(owned.id, { status, owned: status !== 'wishlist' });
+      if (where === 'shelf') {
+        // Lo tiene: si era un deseado, pasa a la estantería; si estaba en Mi lectura, sigue allí
+        await updateBook(owned.id, owned.status === 'wishlist' ? { status: 'shelf', owned: true } : { owned: true });
+      } else if (where === 'pending') {
+        // Estaba solo en la estantería o en deseados: además, pendiente de leer (si lo tenía, lo sigue teniendo)
+        await updateBook(owned.id, { status: 'pending', owned: owned.status !== 'wishlist' && isOwned(owned) });
+      }
     } else {
       const { data, error } = await db.from('books').insert(cleanBook({
         title: catalogItem.title,
         author: catalogItem.author,
         cover_url: catalogItem.cover_url,
         category: catalogItem.category,
-        status,
-        owned: status !== 'wishlist',
+        status: where,
+        owned: where === 'shelf',
       })).select().single();
       if (error) throw error;
       books = [data, ...books];
@@ -728,7 +739,7 @@ async function addCatalogItem(status) {
     }
   } catch (err) {
     console.error(err);
-    $('catalog-error').textContent = `No se pudo añadir. ${explainError(err, 'mejoras.sql')}`;
+    $('catalog-error').textContent = `No se pudo añadir. ${explainError(err, where === 'shelf' ? 'estanteria.sql' : 'mejoras.sql')}`;
     $('catalog-error').hidden = false;
   } finally {
     updateAddButton();
@@ -751,7 +762,8 @@ function openCatalogDialog(item) {
 
 $('btn-close-catalog').addEventListener('click', () => catalogDialog.close());
 
-$('btn-add-to-library').addEventListener('click', () => addCatalogItem('pending'));
+$('btn-add-to-shelf').addEventListener('click', () => addCatalogItem('shelf'));
+$('btn-add-to-pending').addEventListener('click', () => addCatalogItem('pending'));
 
 function updateStats() {
   const count = (s) => books.filter((b) => inLibraryTab(b, s)).length;
@@ -1137,8 +1149,10 @@ function openBookDialog(book = null) {
 // «Deseado» significa que aún no lo tiene: el interruptor «Lo tengo» se oculta
 function syncOwnedField() {
   const wish = bookForm.status.value === 'wishlist';
-  $('owned-field').hidden = !hasOwned || wish;
+  const shelf = bookForm.status.value === 'shelf'; // «Solo en mi estantería»: lo tiene, sin más
+  $('owned-field').hidden = !hasOwned || wish || shelf;
   if (wish) bookForm.owned.checked = false;
+  if (shelf) bookForm.owned.checked = true;
 }
 bookForm.status.addEventListener('change', () => {
   if (bookForm.status.value !== 'wishlist' && !bookForm.owned.checked && $('owned-field').hidden) bookForm.owned.checked = true;
@@ -1193,7 +1207,7 @@ async function saveNewBook() {
   dialog.close();
   refresh();
   // Se muestra en su apartado
-  setLibraryTab(data.status === 'wishlist' ? 'wishlist' : data.status);
+  setLibraryTab(data.status === 'shelf' ? 'owned' : data.status);
 }
 
 $('btn-add').addEventListener('click', () => openBookDialog());
@@ -1238,7 +1252,7 @@ bookForm.addEventListener('submit', async (e) => {
 
   if (error) {
     console.error(error);
-    return showBookError(`No se pudo guardar. ${explainError(error, 'mejoras.sql')}`);
+    return showBookError(`No se pudo guardar. ${explainError(error, payload.status === 'shelf' ? 'estanteria.sql' : 'mejoras.sql')}`);
   }
 
   if (editingId) {
@@ -1408,6 +1422,8 @@ function renderDetail() {
   // ¿Lo tiene? (no aplica a los deseados)
   $('detail-owned-row').hidden = !hasOwned || b.status === 'wishlist';
   $('detail-owned').checked = isOwned(b);
+  // Solo en la estantería: si dejara de tenerlo no estaría en ningún sitio (para quitarlo, «Eliminar»)
+  $('detail-owned').disabled = b.status === 'shelf';
 
   renderDetailProgress();
   renderDetailSeries();
@@ -1529,7 +1545,7 @@ document.querySelectorAll('#detail-status .segment').forEach((seg) => {
     if (changes.status === 'read' && !detailBook.finished_at) changes.finished_at = todayISO();
     // Deseado = aún no lo tiene; al salir de deseados se entiende que ya lo tiene
     if (hasOwned && changes.status === 'wishlist') changes.owned = false;
-    else if (hasOwned && detailBook.status === 'wishlist') changes.owned = true;
+    else if (hasOwned && (detailBook.status === 'wishlist' || detailBook.status === 'shelf')) changes.owned = true;
     saveDetail(changes);
   });
 });
@@ -2100,7 +2116,7 @@ function renderReadingBookOptions() {
   none.textContent = 'Sin libro concreto';
   sel.appendChild(none);
 
-  [['reading', 'Leyendo'], ['pending', 'Pendientes'], ['read', 'Leídos']].forEach(([status, label]) => {
+  [['reading', 'Leyendo'], ['pending', 'Pendientes'], ['shelf', 'En tu estantería'], ['read', 'Leídos']].forEach(([status, label]) => {
     const list = books.filter((b) => b.status === status).sort(byTitle);
     if (!list.length) return;
     const group = document.createElement('optgroup');
@@ -2144,7 +2160,7 @@ $('btn-timer-start').addEventListener('click', () => {
   renderTimer();
 
   // Si el libro estaba en Pendientes, pasa a Leyendo
-  if (book && book.status === 'pending') {
+  if (book && (book.status === 'pending' || book.status === 'shelf')) {
     db.from('books').update({ status: 'reading' }).eq('id', book.id).select().single()
       .then(({ data, error }) => {
         if (error) return console.error(error);
@@ -2248,7 +2264,7 @@ function openProgressDialog(book = null) {
   if (!book) {
     const sel = $('progress-book-select');
     sel.innerHTML = '';
-    [['reading', 'Leyendo'], ['pending', 'Pendientes'], ['read', 'Leídos']].forEach(([status, label]) => {
+    [['reading', 'Leyendo'], ['pending', 'Pendientes'], ['shelf', 'En tu estantería'], ['read', 'Leídos']].forEach(([status, label]) => {
       const list = books.filter((b) => b.status === status).sort(byTitle);
       if (!list.length) return;
       const g = document.createElement('optgroup');
@@ -2286,7 +2302,7 @@ progressForm.addEventListener('submit', async (e) => {
   if (total && cur > total) return showErr('La página no puede ser mayor que el total.');
 
   const changes = { current_page: cur, total_pages: total };
-  if (cur > 0 && (book.status === 'pending' || book.status === 'wishlist')) changes.status = 'reading';
+  if (cur > 0 && ['pending', 'wishlist', 'shelf'].includes(book.status)) changes.status = 'reading';
   if (book.status === 'wishlist' && cur > 0 && hasOwned) changes.owned = true;
   // Última página: libro terminado
   if (total && cur >= total && book.status !== 'read') {

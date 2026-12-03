@@ -1451,6 +1451,17 @@ html { font-variation-settings: "SOFT" 100; }
 .btn-block svg { width: 18px; height: 18px; }
 .btn-small { padding: 8px 14px; font-size: 14px; }
 .btn-wish { margin-top: -4px; }
+.catalog-in-library[hidden] { display: none; }
+.catalog-in-library {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+}
 
 /* Barra de progreso genérica */
 .progress {

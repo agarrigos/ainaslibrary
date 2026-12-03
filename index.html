@@ -720,6 +720,7 @@
             <option value="reading">Leyendo</option>
             <option value="read">Leído</option>
             <option value="wishlist">Deseado (aún no lo tengo)</option>
+            <option value="shelf">Solo en mi estantería (sin leer ni pendiente)</option>
           </select>
         </label>
         <label class="field">
@@ -948,8 +949,10 @@
         <p class="muted" id="catalog-dialog-author"></p>
       </div>
       <p class="form-error" id="catalog-error" hidden></p>
-      <button type="button" class="btn btn-primary" id="btn-add-to-library">Añadir a mi biblioteca</button>
-      <button type="button" class="btn btn-secondary btn-wish" id="btn-add-to-wishlist">♡ Añadir a deseados</button>
+      <p class="catalog-in-library" id="catalog-in-library" hidden></p>
+      <button type="button" class="btn btn-primary" id="btn-add-to-shelf">📚 Añadir a mi estantería</button>
+      <button type="button" class="btn btn-primary" id="btn-add-to-pending">📖 Añadir a pendientes de leer</button>
+      <button type="button" class="btn btn-secondary btn-wish" id="btn-add-to-wishlist">♡ Lo quiero · Añadir a deseados</button>
     </div>
   </dialog>
 
